@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Adaptive Guidance, Navigation, and Control for Powered Landing on Unknown Planets</title>
+<style>
+@page { size: Letter; margin: 1in 1in .9in; @bottom-center { content: counter(page); font: 10pt "Times New Roman"; } }
+body { font: 10pt/1.19 "Times New Roman", serif; color: #000; margin: 0; text-align: justify; hyphens: auto; }
+h1 { font-size: 20pt; text-align: center; margin: .25in 0 .2in; line-height: 1.15; hyphens: none; }
+.author { text-align: center; margin-bottom: .22in; } .author span { font-size: 12pt; }
+.abstract { margin: 0 .5in .2in; font-weight: bold; text-indent: .2in; }
+h2 { font-size: 11pt; text-align: center; margin: 15pt 0 6pt; break-after: avoid; }
+h3 { font-size: 10pt; text-align: left; margin: 10pt 0 3pt; break-after: avoid; }
+p { margin: 0; text-indent: .2in; orphans: 2; widows: 2; }
+p.flush { text-indent: 0; }
+math { font-family: "Cambria Math", math; font-size: 10pt; }
+.eq { display: flex; align-items: center; margin: 6pt 0; break-inside: avoid; } .eq span { flex: 1; text-align: center; } .eq b { font-weight: normal; }
+figure { margin: 10pt auto; text-align: center; break-inside: avoid; } figure img, figure svg { max-width: 100%; }
+figcaption, caption { font-weight: bold; font-size: 10pt; text-align: center; margin-top: 4pt; hyphens: none; } caption { margin: 0 0 4pt; }
+table { border-collapse: collapse; margin: 10pt auto; font-size: 9.5pt; break-inside: avoid; border-top: 1px solid; border-bottom: 1px solid; }
+th { font-weight: normal; border-bottom: 1px solid; } th, td { padding: 1.5pt 8pt; text-align: left; vertical-align: top; }
+td.n, th.n { text-align: center; }
+.wide { font-size: 8.6pt; } .wide td, .wide th { padding: 1.5pt 4pt; white-space: nowrap; }
+.nom { border: 0; margin: 0; width: 100%; break-inside: auto; } .nom td { padding: .5pt 4pt; border: 0; } .nom td:first-child { width: 1.1in; } .nom td:nth-child(2) { width: .15in; }
+ol, ul { margin: 4pt 0 4pt .2in; padding-left: .2in; } li { margin: 1.5pt 0; }
+.refs p { text-indent: -.25in; margin: 0 0 3pt .25in; font-size: 9pt; text-align: left; }
+code { font: 9pt Consolas, monospace; }
+svg text { font-family: "Times New Roman", serif; }
+</style></head><body>
+
+<h1>Adaptive Guidance, Navigation, and Control for Powered Landing on Unknown Planets</h1>
+<div class="author"><span>Eleman07</span><br><i>Independent project, software-in-the-loop study, December 2026</i></div>
+
+<div class="abstract">This paper documents the guidance, navigation, and control architecture of a simulated spacecraft that lands on planets whose gravity and atmosphere are unknown on arrival. An extended Kalman filter estimates the flight state together with gravity, surface density, and inverse atmospheric scale height. The guidance coasts with the engine off and then brakes along an altitude-indexed velocity profile whose margin shrinks with the estimated gravity uncertainty. A discrete linear quadratic regulator with integral action tracks the profile through model-based cancellation of gravity and drag, so one gain is used on every planet. With no retuning, the system landed on {{n_adaptive_n}} previously unused random planets (95% confidence interval {{n_adaptive_ci}}%), as did a reference pilot given the true state and planet; a pilot that assumes Earth landed on {{n_rigid_p}}%. The median propellant cost of not knowing the planet was {{n_extra}} kg out of 4000 kg. Beyond the design range, with gravity up to 30 m/s², the adaptive and reference pilots succeeded on the same {{s_adaptive_p}}% of planets. With winds up to 25 m/s, landing success depended on estimating the wind: {{wind_b}}% without a wind state and {{wind_e}}% with it. The architecture was then extended to a rigid body in three dimensions with engine lag, attitude control, sloping terrain, gusts, sensor faults, and an atmosphere that differs from the filter model. On 1000 further planets it landed on {{h_adaptive_p}}% ({{h_adaptive_ci}}%), against {{h_oracle_p}}% for the reference pilot. The results describe algorithms in simulation and not a flight-ready system.</div>
+
+<h2>Nomenclature</h2>
+<table class="nom">
+<tr><td>$a_b$</td><td>=</td><td>design braking acceleration, m/s²</td></tr>
+<tr><td>$\mathbf{b}$</td><td>=</td><td>accelerometer bias, m/s²</td></tr>
+<tr><td>$C_dA$</td><td>=</td><td>drag coefficient times reference area, m²</td></tr>
+<tr><td>$\mathbf{D}$, $\mathbf{T}$</td><td>=</td><td>drag and thrust vectors, N</td></tr>
+<tr><td>$\mathbf{f}$</td><td>=</td><td>specific force measured by the accelerometer, m/s²</td></tr>
+<tr><td>$g$, $g_0$</td><td>=</td><td>planet gravity and standard gravity (9.80665), m/s²</td></tr>
+<tr><td>$H$</td><td>=</td><td>atmospheric scale height, m; the filter state is 1000/<i>H</i>, km<sup>−1</sup></td></tr>
+<tr><td>$h$, $x$</td><td>=</td><td>altitude and downrange position, m</td></tr>
+<tr><td>$I_{sp}$</td><td>=</td><td>specific impulse, s</td></tr>
+<tr><td>$\mathbf{K}$, $\mathbf{L}$</td><td>=</td><td>regulator gain and Kalman gain</td></tr>
+<tr><td>$m$</td><td>=</td><td>vehicle mass, kg</td></tr>
+<tr><td>$\mathbf{P}$, $\mathbf{Q}$, $\mathbf{R}$</td><td>=</td><td>estimate, process-noise, and measurement-noise covariances</td></tr>
+<tr><td>$\mathbf{v}$, $v_x$, $v_h$</td><td>=</td><td>ground velocity and its horizontal and vertical (positive up) components, m/s</td></tr>
+<tr><td>$w$</td><td>=</td><td>horizontal wind, m/s</td></tr>
+<tr><td>$\eta$, $k$</td><td>=</td><td>fraction of braking capability used; uncertainty multiplier</td></tr>
+<tr><td>$\rho$, $\rho_0$</td><td>=</td><td>atmospheric density and its surface value, kg/m³</td></tr>
+<tr><td>$\sigma$</td><td>=</td><td>standard deviation</td></tr>
+<tr><td>$\Delta t$</td><td>=</td><td>control and integration period, 0.05 s</td></tr>
+<tr><td>$\hat{(\cdot)}$</td><td>=</td><td>estimated quantity</td></tr>
+</table>
+
+<h2>I. Introduction</h2>
+<p>Powered descent systems are normally designed around a known planet. The Apollo guidance [1] and the convex-optimization approach proposed for Mars [2] both take gravity as given. This project asks a different question: can a single autopilot, never retuned, land on 1000 planets it has never seen? The vehicle must descend and learn at the same time. Learning too slowly leads to a crash, and braking early out of caution wastes propellant.</p>
+<p>The individual techniques are standard. The contribution is their combination and the way it is tested: procedurally generated planets, almost no prior knowledge, and a paired comparison with a pilot that has perfect information. The paper describes the vehicle and environment (Sec. II), the architecture (Sec. III), navigation, guidance, and control (Secs. IV–VI), verification (Sec. VII), and the Monte Carlo evaluation (Sec. VIII). Section IX removes most of the simplifications of the first model and repeats the test. Section X lists what the study still does not show.</p>
+
+<h2>II. Problem Formulation</h2>
+<h3>A. Dynamics</h3>
+<p>The vehicle is a point mass moving in a vertical plane over flat ground. Its thrust can be throttled continuously from zero to the maximum and tilted within a limit. With $\mathbf{r}=(x,h)$ and $\mathbf{w}=(w,0)$, the motion is</p>
+$$\dot{\mathbf{r}}=\mathbf{v},\qquad \dot{\mathbf{v}}=\mathbf{g}+\frac{\mathbf{T}+\mathbf{D}}{m},\qquad \dot{m}=-\frac{\|\mathbf{T}\|}{I_{sp}\,g_0}$$
+$$\mathbf{D}=-\frac{1}{2}\,\rho(h)\,C_dA\,\|\mathbf{v}-\mathbf{w}\|\,(\mathbf{v}-\mathbf{w}),\qquad \rho(h)=\rho_0\,e^{-h/H}$$
+<p class="flush">The equations are integrated with a fourth-order Runge–Kutta scheme at 20 Hz, with thrust held constant over each step. Ground contact is found by linear interpolation, and the velocity is recorded at contact.</p>
+<table class="wide"><caption>Table 1. Vehicle, sensors, and planet distribution</caption>
+<tr><th>Vehicle</th><th></th><th>Sensors (1σ noise, 20 Hz)</th><th></th><th>Planets (uniform unless noted)</th><th></th></tr>
+<tr><td>Initial mass</td><td>10,000 kg</td><td>Accelerometer</td><td>0.05 m/s²</td><td>Gravity</td><td>1–18 m/s²</td></tr>
+<tr><td>Propellant</td><td>4000 kg</td><td>Radar altimeter</td><td>0.5 m + 0.2% of <i>h</i></td><td>Surface density</td><td>10<sup>−3</sup>–10 kg/m³, log</td></tr>
+<tr><td>Maximum thrust</td><td>250 kN</td><td>Doppler velocity</td><td>0.2 m/s per axis</td><td>Scale height</td><td>4–20 km</td></tr>
+<tr><td>Specific impulse</td><td>320 s</td><td>Bias (Sec. VIII.D)</td><td>0.05 m/s²</td><td>Wind (Sec. VIII.D)</td><td>±25 m/s</td></tr>
+<tr><td><i>C<sub>d</sub>A</i></td><td>30 m²</td><td></td><td></td><td></td><td></td></tr>
+<tr><td>Maximum tilt</td><td>30 deg</td><td></td><td></td><td></td><td></td></tr>
+</table>
+<h3>B. Initial Conditions and Success Criterion</h3>
+<p>Every flight starts at 10 km altitude, descending at 200 m/s with 50 m/s of horizontal velocity. A landing succeeds if, at contact, the vertical speed is at most 2 m/s, the horizontal speed is at most 1 m/s, and propellant remains. No landing point is prescribed.</p>
+
+<h2>III. Architecture</h2>
+
+<p>Figure 1 shows the loop. Three design rules shape it:</p>
+<ol>
+<li><i>Separation of truth and belief.</i> The true planet exists only in the simulator. Guidance and control receive a separate object holding the <i>believed</i> planet. The reference pilot fills that object with true values, and the adaptive pilot fills it from the filter. Guidance and control code is identical in both cases.</li>
+<li><i>One set of parameters.</i> Gains, margins, and filter settings are constants. Nothing is scheduled on the planet.</li>
+<li><i>Uncertainty is a guidance input.</i> The gravity standard deviation from the filter directly sets the braking margin.</li>
+</ol>
+<p>Each 50-ms cycle runs in a fixed order: 1) predict the state using the previous thrust command, 2) correct it with the new sensor reading, 3) compute the reference velocity and feedforward acceleration, 4) compute the regulator command, cancel believed gravity and drag, and apply the limits. The vehicle mass is not measured; it is propagated from the commanded thrust and the known specific impulse.</p>
+<figure>
+<svg viewBox="0 0 650 268" width="6.5in" font-size="11.5">
+<defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8z"/></marker></defs>
+<rect x="6" y="8" width="638" height="150" fill="#f1f6fd" stroke="#257de0" stroke-dasharray="5 3"/><text x="14" y="24" fill="#1757ac" font-style="italic">Flight software (no access to the true planet)</text>
+<rect x="6" y="186" width="638" height="76" fill="#f6f6f6" stroke="#777" stroke-dasharray="5 3"/><text x="14" y="202" fill="#444" font-style="italic">Simulator (owns the truth)</text>
+<g fill="#fff" stroke="#000"><rect x="24" y="58" width="142" height="66"/><rect x="250" y="58" width="132" height="66"/><rect x="460" y="58" width="166" height="66"/><rect x="24" y="212" width="142" height="40"/><rect x="460" y="212" width="166" height="40"/></g>
+<g text-anchor="middle"><text x="95" y="78" font-weight="bold">Navigation</text><text x="95" y="95">Extended Kalman filter</text><text x="95" y="111">state + planet, 20 Hz</text>
+<text x="316" y="78" font-weight="bold">Guidance</text><text x="316" y="95">Coast, then brake on</text><text x="316" y="111">velocity profile</text>
+<text x="543" y="78" font-weight="bold">Control</text><text x="543" y="95">LQR + gravity/drag cancellation</text><text x="543" y="111">thrust and tilt limits</text>
+<text x="95" y="236">Sensor models</text><text x="543" y="236">Vehicle and planet dynamics</text>
+<text x="208" y="72">h, v, m,</text><text x="208" y="86">g, σ<tspan font-size="8" dy="2">g</tspan></text><text x="421" y="72">v<tspan font-size="8" dy="2">ref</tspan><tspan dy="-2">, a</tspan><tspan font-size="8" dy="2">ref</tspan></text>
+<text x="316" y="45">h, v, m, g, ρ<tspan font-size="8" dy="2">0</tspan><tspan dy="-2">, H (and w)</tspan></text><text x="316" y="144">commanded thrust, used for prediction and mass</text>
+<text x="313" y="226">true state</text></g>
+<text x="101" y="176">f, h, v (noisy)</text><text x="549" y="176">thrust T</text>
+<g fill="none" stroke="#000" marker-end="url(#a)"><path d="M166 92H248"/><path d="M382 92H458"/><path d="M140 58V50H500V56"/><path d="M500 124V150H140V126"/><path d="M543 124V210"/><path d="M460 232H168"/><path d="M95 212V126"/></g>
+</svg>
+<figcaption>Fig. 1 Closed-loop architecture. Only sensor readings and thrust cross the boundary.</figcaption></figure>
+
+<h2>IV. Navigation</h2>
+<h3>A. State and Prediction</h3>
+<p>The filter [3,4] estimates</p>
+$$\hat{\mathbf{x}}=\left[\,x,\;h,\;v_x,\;v_h,\;g,\;\ln\,\rho_0,\;1000/H,\;b_x,\;b_h,\;w\,\right]$$
+<p class="flush">where the last three states are optional. With zero initial variance and zero process noise they remain at zero, and the filter reduces to seven states. The mean is propagated with the model of Eqs. (1) and (2) and a Runge–Kutta step, and the covariance with</p>
+$$\mathbf{P}^{-}=\mathbf{F}\,\mathbf{P}\,\mathbf{F}^{T}+\mathbf{Q}\,\Delta t,\qquad \mathbf{F}=\mathbf{I}+\mathbf{A}\,\Delta t+\frac{1}{2}\,\mathbf{A}^{2}\,\Delta t^{2}$$
+<p class="flush">where $\mathbf{A}$ is the analytic Jacobian of the dynamics. The planet parameters are constants with a small process noise, which keeps the filter from becoming insensitive to new data.</p>
+<h3>B. Measurements and Observability</h3>
+<p>The five measurements are the two components of specific force, the altitude, and the two components of ground velocity. The accelerometer is used as a measurement and not to drive the prediction, so its noise enters the filter only once:</p>
+$$\mathbf{f}=\frac{\mathbf{T}+\mathbf{D}}{m}+\mathbf{b}+\mathbf{n}$$
+<p class="flush">Gravity does not appear in Eq. (5): in free fall in a vacuum an accelerometer reads zero on any planet. Gravity becomes observable because the Doppler velocity changes by more than the modeled specific force explains. Fitting a line to velocity samples of noise $\sigma_v$ over a time $\tau$ gives the approximate accuracy</p>
+$$\sigma_g\approx\sigma_v\sqrt{\frac{12\,\Delta t}{\tau^{3}}}$$
+<p class="flush">which predicts 0.10 m/s² after 1.3 s. In a development test on 100 planets, the filter reached that level in 1.3 s on all of them. The learning time therefore depends on the velocity sensor and hardly at all on the planet.</p>
+<p>Density is observable only through drag, so the engine-off coast is the most informative part of the flight. One altitude gives a single combination of $\rho_0$ and $H$; separating them requires crossing a range of altitudes. The update uses the Joseph form to keep $\mathbf{P}$ symmetric and positive semidefinite:</p>
+$$\mathbf{L}=\mathbf{P}^{-}\mathbf{C}^{T}\left(\mathbf{C}\mathbf{P}^{-}\mathbf{C}^{T}+\mathbf{R}\right)^{-1},\qquad \mathbf{P}=(\mathbf{I}-\mathbf{L}\mathbf{C})\,\mathbf{P}^{-}(\mathbf{I}-\mathbf{L}\mathbf{C})^{T}+\mathbf{L}\mathbf{R}\mathbf{L}^{T}$$
+<h3>C. Choice of the Scale-Height State</h3>
+<p>The original design used $\ln\,H$. That filter became badly overconfident. The cause is visible in the logarithm of the density model,</p>
+$$\ln\,\rho(h)=\ln\,\rho_0-\frac{h}{H}$$
+<p class="flush">which is linear in $\ln\,\rho_0$ and $1/H$ but curved in $\ln\,H$. As the altitude changes, the linearization about an uncertain $\ln\,H$ rotates, and the filter gains false information. Two filters that differ only in this state were run on the same 100 development planets. The median over flights of the mean normalized estimation error squared (NEES, ideal value 6) was {{log_med}} with $\ln\,H$ and {{inv_med}} with $1/H$. The fraction of samples inside the 95% limit was {{log_in}}% and {{inv_in}}%, respectively.</p>
+<h3>D. Initialization</h3>
+<p>The prior covers the whole planet distribution of Table 1. Surface density spans four orders of magnitude, too wide for a linearized update. The first accelerometer reading is therefore processed on a grid of 600 × 80 atmospheres. Each is weighted by the likelihood of the measured deceleration, and the weighted mean and covariance start the filter. If drag is below the noise, the grid returns nearly the prior, so the filter correctly reports that it does not know. Altitude and velocity start from the first radar and Doppler readings. Gravity starts at 9.5 m/s² with a standard deviation of 4.9 m/s².</p>
+
+<h2>V. Guidance</h2>
+<p>The guidance has two modes. The vehicle first coasts with the engine off. It then brakes along a velocity profile indexed by altitude:</p>
+$$a_b=\eta\left[\frac{T_{max}}{m}-(\hat{g}+k\,\sigma_g)\right],\qquad v_{ref}(h)=-\sqrt{v_{td}^{2}+2\,a_b\,\max(h-h_f,0)}$$
+<p class="flush">with $\eta=0.8$, $k=3$, touchdown speed $v_{td}=1$ m/s, and a constant-speed final segment below $h_f=5$ m. Braking starts when the descent rate reaches $v_{ref}$. The profile has three useful properties. It needs no trajectory to be stored or replanned, because it is a function of current estimates. It keeps 20% of the braking capability in reserve for tracking and lateral control. And as $\sigma_g$ falls, the allowed speed rises, so knowledge is converted directly into a later, cheaper burn. Differentiating Eq. (9) along the motion at fixed $a_b$ gives the feedforward acceleration</p>
+$$a_{ref}=\frac{dv_{ref}}{dh}\,v_h=a_b\,\frac{v_h}{v_{ref}}$$
+<p>On arrival $\sigma_g$ is large and the profile is very cautious, so the engine fires briefly before gravity is known. Once the uncertainty drops, the commanded thrust reaches zero and the logic returns to coasting. This initial pulse is visible in Fig. 2b. If $a_b\le 0$, the guidance reports that a landing is not guaranteed and continues with a small positive value.</p>
+
+<h2>VI. Control</h2>
+<p>The regulator acts on the velocity error $\mathbf{e}=\hat{\mathbf{v}}-(0,v_{ref})$. Believed gravity and drag are cancelled explicitly:</p>
+$$\mathbf{T}_{cmd}=m\left(\mathbf{a}_{ref}-K_1\int\mathbf{e}\,dt-K_2\,\mathbf{e}-\hat{\mathbf{g}}\right)-\hat{\mathbf{D}}$$
+<p class="flush">What remains on each axis is an integrator that does not depend on the planet. A single gain is therefore valid everywhere. For the error state $\mathbf{z}=(\int e\,dt,\;e)$ the discrete model and cost are</p>
+$$\mathbf{z}_{k+1}=\begin{bmatrix}1&\Delta t\\0&1\end{bmatrix}\mathbf{z}_k+\begin{bmatrix}\Delta t^{2}/2\\\Delta t\end{bmatrix}u_k,\qquad J=\sum_{k}\left(\mathbf{z}_k^{T}\mathbf{Q}_c\,\mathbf{z}_k+R_c\,u_k^{2}\right)$$
+<p class="flush">The weights follow Bryson's rule [5], with acceptable values of 2 m for the integral, 1 m/s for the velocity error, and 2 m/s² for the correction. Solving the discrete algebraic Riccati equation gives $K_1$ = {{K1}} s<sup>−2</sup> and $K_2$ = {{K2}} s<sup>−1</sup>. The closed-loop poles are {{pole1}} and {{pole2}}, equivalent to time constants of {{tau1}} s and {{tau2}} s. For this idealized model the loop crosses over at {{wc}} rad/s with a phase margin of {{PM}} deg and an upward gain margin of {{GM}} dB. These margins do not include actuator lag, which enters the design in Sec. IX.</p>
+<p>The integral removes the steady error left by imperfect cancellation, for example when the gravity estimate is slightly wrong. The command is then limited. The vertical component is satisfied first, and the horizontal component is clipped to</p>
+$$|T_x|\le\min\left(T_h\tan\,\theta_{max},\;\sqrt{T_{max}^{2}-T_h^{2}}\right)$$
+<p class="flush">Vertical priority reflects the relative cost of the two errors. Integration stops on any saturated axis, which prevents windup while the initial 50 m/s of horizontal velocity is removed.</p>
+
+
+
+<h2>VII. Verification</h2>
+<p>Each layer was checked before the next was added. Table 2 lists the main checks, which run automatically with the project's test suite. The causality check is the strongest evidence of separation: a new copy of the flight software, given only the recorded sensor readings, reproduces every thrust command exactly.</p>
+<table><caption>Table 2. Verification checks</caption>
+<tr><th>Item</th><th>Reference</th><th>Result</th></tr>
+<tr><td>Free fall in vacuum</td><td>Closed-form solution</td><td>Velocity error 10<sup>−12</sup> m/s</td></tr>
+<tr><td>Fall at constant density</td><td>$v=-v_t\,\tanh(gt/v_t)$, $v_t$ = 73.07 m/s</td><td>Maximum error 2 × 10<sup>−9</sup> m/s</td></tr>
+<tr><td>Propellant use</td><td>Rocket equation, 544.64 m/s</td><td>Error 10<sup>−10</sup> m/s</td></tr>
+<tr><td>Time step</td><td>Half step, densest atmosphere</td><td>Final state agrees within 10<sup>−3</sup></td></tr>
+<tr><td>Regulator</td><td>Cost with gains changed by ±0.1</td><td>Cost always higher; poles inside unit circle</td></tr>
+<tr><td>Filter model and Jacobian</td><td>Simulator; finite differences</td><td>Agree within test tolerances</td></tr>
+<tr><td>Thrust and tilt limits</td><td>2000 random commands</td><td>Never exceeded</td></tr>
+<tr><td>Causality</td><td>Replay from sensor readings only</td><td>All commands identical</td></tr>
+</table>
+<figure><img src="../results/phase4_closed_loop.png" style="width:5.9in"><figcaption>Fig. 2 Closed-loop landing of the adaptive pilot on an Earth-like planet.</figcaption></figure>
+
+<h2>VIII. Monte Carlo Evaluation</h2>
+<h3>A. Method</h3>
+<p>Three pilots fly each planet. The <i>oracle</i> receives the true state and planet. The <i>adaptive</i> pilot receives only sensor readings. The <i>rigid</i> pilot uses the same navigation filter as the adaptive one, but its guidance and control always believe the planet is Earth with no uncertainty. It isolates the value of adapting. All share the same guidance and control code.</p>
+<p>Parameters were set on development planets. The code was then frozen, and the results below come from a separate group of random seeds that was used once. Success rates carry 95% Wilson intervals [6], and medians carry bootstrap intervals.</p>
+<h3>B. Design Range</h3>
+<table><caption>Table 3. Results on final planets, 1000 per group</caption>
+<tr><th>Group</th><th>Pilot</th><th class="n">Landed</th><th class="n">95% interval, %</th><th class="n">Largest |<i>v<sub>h</sub></i>| at contact, m/s</th></tr>
+<tr><td>Design range</td><td>Rigid</td><td class="n">{{n_rigid_n}}</td><td class="n">{{n_rigid_ci}}</td><td class="n">{{n_rigid_vh}}</td></tr>
+<tr><td></td><td>Adaptive</td><td class="n">{{n_adaptive_n}}</td><td class="n">{{n_adaptive_ci}}</td><td class="n">{{n_adaptive_vh}}</td></tr>
+<tr><td></td><td>Oracle</td><td class="n">{{n_oracle_n}}</td><td class="n">{{n_oracle_ci}}</td><td class="n">{{n_oracle_vh}}</td></tr>
+<tr><td>Extended range, <i>g</i> ≤ 30 m/s²</td><td>Rigid</td><td class="n">{{s_rigid_n}}</td><td class="n">{{s_rigid_ci}}</td><td class="n">{{s_rigid_vh}}</td></tr>
+<tr><td></td><td>Adaptive</td><td class="n">{{s_adaptive_n}}</td><td class="n">{{s_adaptive_ci}}</td><td class="n">{{s_adaptive_vh}}</td></tr>
+<tr><td></td><td>Oracle</td><td class="n">{{s_oracle_n}}</td><td class="n">{{s_oracle_ci}}</td><td class="n">{{s_oracle_vh}}</td></tr>
+</table>
+<p>The adaptive pilot landed on every planet in the design range (Table 3), with a largest vertical contact speed of {{n_adaptive_vh}} m/s, a largest horizontal speed of {{n_vxmax}} m/s, and at least {{n_minfuel}} kg of propellant left. The ratio of adaptive to oracle successes is {{n_ratio}}.</p>
+<p>The rigid pilot failed only where gravity exceeded {{n_rigid_gmin}} m/s² (Fig. 3a). Underestimating gravity makes it start braking too late. Overestimating it is safe but wasteful: where the rigid pilot landed, it used a median of {{n_rigid_fuel}} kg more than the oracle. Dense air moves its failure boundary to higher gravity because drag does part of the braking.</p>
+<figure><img src="../results/phase5_nominal_map.png" style="width:5.7in"><figcaption>Fig. 3 Outcome on the 1000 final planets of the design range.</figcaption></figure>
+<p>The cost of not knowing the planet, measured as the extra propellant used by the adaptive pilot relative to the oracle, has a median of {{n_extra}} kg (interval {{n_extra_ci}} kg), with 5th and 95th percentiles of {{n_p5}} and {{n_p95}} kg (Fig. 4). Most of it is consistent with the cautious initial pulse. Negative values occur because the oracle uses the same guidance and is not fuel-optimal.</p>
+<figure><img src="../results/phase5_nominal_fuel.png" style="width:3.1in"><figcaption>Fig. 4 Propellant cost of not knowing the planet.</figcaption></figure>
+<p>In closed loop, the median flight-averaged NEES was {{n_nees}} against an ideal of 6, and {{n_inside}}% of samples fell inside the 95% limit. The filter is mildly conservative. This follows from the process noise assigned to parameters that are in fact constant. The gravity error at landing never exceeded {{n_gerr}} m/s².</p>
+<h3>C. Beyond the Design Range</h3>
+<p>The oracle landed on every planet in the design range, so that group cannot show how the system behaves at its limits. A second group extends gravity to 30 m/s² while the filter prior stays unchanged. The adaptive and oracle pilots succeeded on exactly the same planets ({{s_discord}} disagreements). The failures form a compact region of high gravity and thin air (Fig. 5), starting at {{s_gfail}} m/s². In {{s_empty}} of {{s_fail}} cases the vehicle ran out of propellant. Failure of the oracle shows that this guidance cannot land there; a fuel-optimal guidance might recover some of these planets.</p>
+<figure><img src="../results/phase5_stress_map.png" style="width:5.7in"><figcaption>Fig. 5 Outcome beyond the design range. Gray planets defeat the oracle as well.</figcaption></figure>
+<p>The guidance warning, evaluated after the first 5 s, announced {{s_warn}} of the {{s_fail}} crashes and raised {{s_false}} false alarms. This is a real weakness. The test in Eq. (9) compares thrust with weight but does not check whether the remaining propellant is sufficient, and propellant is what usually runs out. Section IX.C replaces this test.</p>
+<h3>D. Sensor Bias and Wind</h3>
+<p>Accelerometer bias and wind were added first separately and then together, each on 1000 new planets. Two versions of the filter flew each planet: the basic seven-state filter, which ignores the disturbance, and the extended filter, which estimates it.</p>
+<figure><img src="../results/phase6_extensions.png" style="width:4.9in"><figcaption>Fig. 6 Landing success with sensor bias and wind (95% intervals).</figcaption></figure>
+<table><caption>Table 4. Filter consistency with bias and wind (adaptive pilot)</caption>
+<tr><th>Disturbance</th><th>Filter</th><th class="n">Landed, %</th><th class="n">95% interval, %</th><th class="n">Median NEES (ideal 6)</th><th class="n">Inside 95% limit, %</th></tr>
+<tr><td>Bias</td><td>Basic</td><td class="n">{{bias_b}}</td><td class="n">{{bias_b_ci}}</td><td class="n">{{bias_b_nees}}</td><td class="n">{{bias_b_inside}}</td></tr>
+<tr><td></td><td>Extended</td><td class="n">{{bias_e}}</td><td class="n">{{bias_e_ci}}</td><td class="n">{{bias_e_nees}}</td><td class="n">{{bias_e_inside}}</td></tr>
+<tr><td>Wind</td><td>Basic</td><td class="n">{{wind_b}}</td><td class="n">{{wind_b_ci}}</td><td class="n">{{wind_b_nees}}</td><td class="n">{{wind_b_inside}}</td></tr>
+<tr><td></td><td>Extended</td><td class="n">{{wind_e}}</td><td class="n">{{wind_e_ci}}</td><td class="n">{{wind_e_nees}}</td><td class="n">{{wind_e_inside}}</td></tr>
+<tr><td>Both</td><td>Basic</td><td class="n">{{both_b}}</td><td class="n">{{both_b_ci}}</td><td class="n">{{both_b_nees}}</td><td class="n">{{both_b_inside}}</td></tr>
+<tr><td></td><td>Extended</td><td class="n">{{both_e}}</td><td class="n">{{both_e_ci}}</td><td class="n">{{both_e_nees}}</td><td class="n">{{both_e_inside}}</td></tr>
+</table>
+<p>Bias alone did not cause crashes, because the radar and Doppler sensors observe altitude and velocity directly. It did make the basic filter dishonest: its median NEES rose to {{bias_b_nees}} (Table 4). A system judged only by its landing rate would have hidden this fault. Wind is different. The basic filter attributes the lateral drag to the wrong causes, and its landing rate falls to {{wind_b}}%.</p>
+<p>The extended filter and the oracle landed on exactly the same planets in all three campaigns ({{ext_discord}} disagreements in 3000 flights). The {{wind_ofail}} planets where the oracle failed in the wind campaign have dense air and strong wind. In {{wind_over}} of them, the steady wind force at the surface exceeds the lateral force available in a hover at 30 deg of tilt, so holding zero ground speed is impossible. In the others it reaches at least 80% of that limit, which leaves little force to remove the drift before contact. With both disturbances the extended filter is somewhat overconfident: {{both_e_inside}}% of samples are inside the 95% limit. Bias, wind, and thin-air drag are hard to tell apart early in the flight.</p>
+<h2>IX. High-Fidelity Extension</h2>
+<p>The results above rest on a point mass, flat ground, ideal sensors, and a filter whose model matches the simulator. This section removes those assumptions. The separation of truth and belief, the coast-then-brake profile, and the single set of parameters are unchanged. The planar results of Sec. VIII are kept as they were.</p>
+<h3>A. Truth Model</h3>
+<p>The vehicle becomes a rigid cylinder, 11 m tall, with position, velocity, attitude quaternion, and angular rate as states:</p>
+$$\dot{\mathbf{q}}=\frac{1}{2}\,\mathbf{q}\otimes\begin{bmatrix}0\\\boldsymbol{\omega}\end{bmatrix},\qquad \mathbf{J}\,\dot{\boldsymbol{\omega}}=\mathbf{M}_c+\mathbf{M}_a-\boldsymbol{\omega}\times\mathbf{J}\,\boldsymbol{\omega},\qquad \dot{T}=\frac{T_{cmd}-T}{\tau_e}$$
+<p class="flush">Thrust acts along the body axis, so lateral force requires turning the vehicle. The engine lag $\tau_e$ is 0.2 s, and attitude jets supply the control torque $\mathbf{M}_c$, up to 60 kN·m per axis. The aerodynamic torque $\mathbf{M}_a$ comes from a center of pressure 0.2 m above the center of mass, which is destabilizing in descent with the nose up, plus rate damping. Table 5 lists what else is randomized on every flight. The pilot is told none of these values.</p>
+<table class="wide"><caption>Table 5. Randomized conditions of the high-fidelity model</caption>
+<tr><th>Environment</th><th></th><th>Model error and sensors</th><th></th></tr>
+<tr><td>Terrain, RMS slope</td><td>1–7 deg, waves of 60 m to 4 km</td><td>Drag area</td><td>±10%, uniform</td></tr>
+<tr><td>Wind aloft</td><td>0–20 m/s, any heading</td><td>Thrust scale</td><td>1% (1σ)</td></tr>
+<tr><td>Wind near the ground</td><td>Down to 40% of the wind aloft</td><td>Sensor noise level</td><td>0.7–1.4 times nominal</td></tr>
+<tr><td>Gusts</td><td>0–2 m/s (1σ), 4-s correlation</td><td>Accelerometer bias</td><td>0.05 m/s² per axis (1σ)</td></tr>
+<tr><td>Scale height change</td><td>±25% over 10 km</td><td>Missing radar or Doppler data</td><td>5% of readings each</td></tr>
+<tr><td>Density waves</td><td>Up to 5%, 2–5 km long</td><td>Wild radar or Doppler data</td><td>1% of readings each</td></tr>
+<tr><td>Entry altitude</td><td>8–12 km</td><td>Attitude noise</td><td>1 mrad (1σ)</td></tr>
+<tr><td>Entry speed</td><td>150–250 m/s down, 0–80 m/s sideways</td><td>Lidar slope noise</td><td>1 deg (1σ)</td></tr>
+</table>
+<p>The success criterion is also stricter. In addition to the limits of Sec. II.B, the vehicle must touch down within 15 deg of vertical on a slope of at most 12 deg.</p>
+<h3>B. Changes to the Flight Software</h3>
+<p><i>Navigation.</i> The filter has 16 states: three-dimensional position and velocity, gravity, the two atmosphere parameters, accelerometer biases, two wind components, terrain height below the vehicle, and thrust scale error. Radar measures height above the terrain, so the terrain state is a random walk whose variance grows with ground speed. Process noise on the atmosphere is larger than in Sec. IV because the real profile is not exponential, and measurement standard deviations are inflated by 1.3 because the noise level is not known. Missing readings are skipped. Radar and Doppler innovations beyond six standard deviations are rejected, for at most ten cycles in a row so that the filter cannot lock itself out.</p>
+<p><i>Guidance.</i> When braking begins below 500 m, the vehicle scans the ground around its natural stopping point and selects the place with the lowest sum of slope and distance cost. A lateral velocity reference steers toward it, limited so that the vehicle can always stop in the remaining time. If the sideways motion needs longer to remove than the vertical profile allows, the descent is slowed. The braking fraction $\eta$ is 0.75.</p>
+<p><i>Control.</i> The regulator now includes the actuator state. On each axis the error state is $(\int e\,dt,\;e,\;a)$, where the achieved acceleration $a$ follows the command with a first-order lag: 0.2 s vertically (engine) and 0.8 s laterally (attitude response). A separate regulator on tilt angle and rate generates the torque. Both use the same design method as Sec. VI. Tilt is limited to 12 deg in the last 3 m.</p>
+<h3>C. Propellant-Aware Warning</h3>
+<p>Every 2 s the pilot integrates the rest of the descent in its believed world, using a vertical model with the same braking law and with gravity raised by one standard deviation. If two consecutive forecasts end with less than 100 kg of propellant or a contact speed above 2 m/s, the pilot reports that a landing is not guaranteed.</p>
+<h3>D. Results</h3>
+<p>The software was developed on separate planets and frozen, and the planets below were used once. Table 6 gives the outcome.</p>
+<table><caption>Table 6. High-fidelity results on final planets, 1000 per group</caption>
+<tr><th>Group</th><th>Pilot</th><th class="n">Landed</th><th class="n">95% interval, %</th></tr>
+<tr><td>Design range</td><td>Rigid</td><td class="n">{{h_rigid_n}}</td><td class="n">{{h_rigid_ci}}</td></tr>
+<tr><td></td><td>Adaptive</td><td class="n">{{h_adaptive_n}}</td><td class="n">{{h_adaptive_ci}}</td></tr>
+<tr><td></td><td>Oracle</td><td class="n">{{h_oracle_n}}</td><td class="n">{{h_oracle_ci}}</td></tr>
+<tr><td>Extended range, <i>g</i> ≤ 30 m/s²</td><td>Rigid</td><td class="n">{{t_rigid_n}}</td><td class="n">{{t_rigid_ci}}</td></tr>
+<tr><td></td><td>Adaptive</td><td class="n">{{t_adaptive_n}}</td><td class="n">{{t_adaptive_ci}}</td></tr>
+<tr><td></td><td>Oracle</td><td class="n">{{t_oracle_n}}</td><td class="n">{{t_oracle_ci}}</td></tr>
+</table>
+<p>In the design range the adaptive pilot and the oracle landed equally often, but not on the same planets: {{h_only_a}} planets defeated only the oracle and {{h_only_o}} only the adaptive pilot. The two adaptive failures exceeded the horizontal speed limit, at 1.01 and 1.39 m/s, both in dense air with 15 to 17 m/s of wind aloft. The oracle is not perfect either: it knows the present gust but not the next one. Successful landings had at least {{h_minfuel}} kg of propellant left; 95% of them were within {{h_tilt}} deg of vertical on slopes below {{h_slope}} deg. The median propellant cost relative to the oracle was {{h_extra}} kg (interval {{h_extra_ci}} kg).</p>
+<p>Figure 7 shows one flight. The filter tracks the wind including its gusts, so its estimate moves around the mean value. Table 7 and Fig. 8 separate the disturbances, each on 500 new planets. No single group lowers the landing rate by more than 0.4 percentage points, and with these sample sizes the differences between groups are not statistically meaningful.</p>
+<table><caption>Table 7. One group of disturbances at a time, 500 planets each</caption>
+<tr><th>Added to the 3D body</th><th class="n">Adaptive</th><th class="n">95% interval, %</th><th class="n">Oracle</th><th class="n">Median NEES (ideal 5)</th><th class="n">Inside 95% limit, %</th></tr>
+<tr><td>Nothing</td><td class="n">{{c_none}}</td><td class="n">{{c_none_ci}}</td><td class="n">{{c_none_o}}</td><td class="n">{{c_none_nees}}</td><td class="n">{{c_none_in}}</td></tr>
+<tr><td>Terrain</td><td class="n">{{c_terrain}}</td><td class="n">{{c_terrain_ci}}</td><td class="n">{{c_terrain_o}}</td><td class="n">{{c_terrain_nees}}</td><td class="n">{{c_terrain_in}}</td></tr>
+<tr><td>Wind and gusts</td><td class="n">{{c_wind}}</td><td class="n">{{c_wind_ci}}</td><td class="n">{{c_wind_o}}</td><td class="n">{{c_wind_nees}}</td><td class="n">{{c_wind_in}}</td></tr>
+<tr><td>Model error</td><td class="n">{{c_model}}</td><td class="n">{{c_model_ci}}</td><td class="n">{{c_model_o}}</td><td class="n">{{c_model_nees}}</td><td class="n">{{c_model_in}}</td></tr>
+<tr><td>Sensor faults</td><td class="n">{{c_sensors}}</td><td class="n">{{c_sensors_ci}}</td><td class="n">{{c_sensors_o}}</td><td class="n">{{c_sensors_nees}}</td><td class="n">{{c_sensors_in}}</td></tr>
+</table>
+<p>Consistency is measured here on height above ground, velocity, and gravity (five components, ideal value 5). With all disturbances the median NEES was {{h_nees}} and {{h_inside}}% of samples were inside the 95% limit. The filter is conservative on most flights, by design. Averages hide some flights with larger errors: with sensor faults only {{c_sensors_in}}% of samples were inside.</p>
+<p>With gravity up to 30 m/s² (Fig. 9), both pilots landed on {{t_adaptive_p}}% of planets, with {{t_only_a}} and {{t_only_o}} planets solved by only one of them. The new warning announced {{t_w_announced}} of the {{t_w_crashes}} crashes, a median of {{t_w_lead}} s before contact. The other four were vehicles with enough propellant that exceeded the horizontal speed or slope limit at the last moment, which a propellant forecast cannot foresee. There were {{t_w_false}} false alarms in {{t_w_landed}} successful landings, all with less than {{t_w_false_max_fuel}} kg left at touchdown. In the design range the warning raised no false alarms, and it did not announce the two crashes, which had the same lateral cause.</p>
+<figure><img src="../results/phase7_flight.png" style="width:5.7in"><figcaption>Fig. 7 One high-fidelity landing of the adaptive pilot over simulated terrain with wind and gusts.</figcaption></figure>
+<figure><img src="../results/phase7_cases.png" style="width:4.9in"><figcaption>Fig. 8 Landing success with one group of disturbances at a time (95% intervals; the axis does not start at zero).</figcaption></figure>
+<figure><img src="../results/phase7_stress_map.png" style="width:5.7in"><figcaption>Fig. 9 High-fidelity outcome with gravity up to 30 m/s².</figcaption></figure>
+<h3>E. Visualization</h3>
+<p>A self-contained web page replays six high-fidelity flights in three dimensions (Fig. 10). Trajectory, attitude, thrust, estimates, terrain, and the selected landing point (ring) are simulation output. Rocks, hills beyond 6 km, the exhaust, the vehicle shape, and the settling of the legs on the slope after contact are illustrative.</p>
+<figure><img src="../results/viewer_landing.png" style="width:3.15in"> <img src="../results/viewer_crash.png" style="width:3.15in"><figcaption>Fig. 10 Three-dimensional replay: adaptive landing (left) and the rigid pilot moments before a crash at 18 m/s² gravity (right).</figcaption></figure>
+
+<h2>X. Limitations</h2>
+<ul>
+<li><i>Engine.</i> Thrust can be throttled from zero to maximum and the engine can restart without limit. On low-gravity planets the hover thrust is only a few percent of the maximum. A real vehicle would need several engines or a dedicated landing engine.</li>
+<li><i>Synthetic environment.</i> Terrain is a sum of smooth waves without rocks or cliffs, and gusts are a first-order random process. Neither is fitted to data from a real planet.</li>
+<li><i>Vehicle.</i> Propellant slosh, structural flexibility, thrust misalignment, leg contact dynamics, and tip-over are not modeled. Contact is judged from the state at the first touch of a reference point.</li>
+<li><i>Sensors.</i> Dropouts, wild readings, bias, and uncertain noise are included, but not delays or long outages. Attitude is measured directly, and the lidar map is assumed available on every planet.</li>
+<li><i>Distribution.</i> Success rates apply to the ranges of Tables 1 and 5. They are not reliability figures for a real mission.</li>
+</ul>
+
+<h2>XI. Conclusion</h2>
+<p>Within the stated model, the answer to the opening question is yes: one autopilot with fixed parameters landed on {{n_adaptive_n}} unseen planets and matched a pilot with perfect information, for a median cost of {{n_extra}} kg of propellant. Three choices made this possible. Estimating the inverse scale height keeps the filter honest. Coasting with the engine off is both economical and informative. Cancelling the believed gravity and drag allows a single regulator gain on every planet.</p>
+<p>The results also show that the nominal problem is easier than it first appears, because gravity is learned in about one second. Difficulty comes from disturbances the filter does not represent, as the wind experiment shows. The high-fidelity extension supports the same conclusion under harder conditions: with attitude dynamics, engine lag, terrain, gusts, sensor faults, and a wrong atmosphere model, the adaptive pilot landed on {{h_adaptive_n}} further unseen planets, as many as the pilot with perfect information. Its two failures were lateral, in strong wind and dense air. The most useful next steps are a realistic throttle range, contact dynamics, and terrain and wind models fitted to planetary data.</p>
+
+<h2>Appendix: Software and Reproduction</h2>
+<table><caption>Table A1. Software modules</caption>
+<tr><th>Module</th><th>Role</th></tr>
+<tr><td><code>simulator.py</code>, <code>sensors.py</code>, <code>planet_generator.py</code></td><td>Truth: dynamics, sensor models, random planets</td></tr>
+<tr><td><code>ekf.py</code></td><td>Navigation (Sec. IV)</td></tr>
+<tr><td><code>autopilot.py</code></td><td>Guidance and control (Secs. V and VI)</td></tr>
+<tr><td><code>pilots.py</code></td><td>Rigid, adaptive, and oracle pilots; closed-loop harness</td></tr>
+<tr><td><code>monte_carlo.py</code>, <code>phase5_…</code>, <code>phase6_…</code></td><td>Campaigns and statistics (Sec. VIII)</td></tr>
+<tr><td><code>world3d.py</code></td><td>High-fidelity truth: rigid body, terrain, gusts, sensor faults (Sec. IX.A)</td></tr>
+<tr><td><code>ekf3d.py</code>, <code>autopilot3d.py</code>, <code>pilots3d.py</code></td><td>High-fidelity flight software and harness (Secs. IX.B and IX.C)</td></tr>
+<tr><td><code>phase7_high_fidelity.py</code></td><td>High-fidelity campaigns (Sec. IX.D)</td></tr>
+<tr><td><code>build_viewer.py</code>, <code>build_report.py</code></td><td>Three-dimensional replay and this document</td></tr>
+<tr><td><code>tests/</code></td><td>Automatic checks (Sec. VII)</td></tr>
+</table>
+<p>Filter process-noise densities are 10<sup>−6</sup> for position and velocity, 10<sup>−9</sup> for gravity and ln <i>ρ</i><sub>0</sub>, 10<sup>−10</sup> for 1000/<i>H</i> and the biases, and 10<sup>−6</sup> for wind, in squared state units per second. Final planets use seeds starting at 5,000,000 (Sec. VIII) and 9,000,000 (Sec. IX). All tables and figures of Secs. VIII and IX are generated from the saved results.</p>
+
+<h2>Acknowledgments</h2>
+<p>The software and the text of this paper were developed with the assistance of Claude, an AI model by Anthropic. The project is inspired by the game No Man's Sky and is not affiliated with Hello Games. This document follows the general style of AIAA conference papers but has not been submitted to or reviewed by AIAA.</p>
+
+<h2>References</h2>
+<div class="refs">
+<p>[1] Klumpp, A. R., “Apollo Lunar Descent Guidance,” <i>Automatica</i>, Vol. 10, No. 2, 1974, pp. 133–146. https://doi.org/10.1016/0005-1098(74)90019-3</p>
+<p>[2] Açıkmeşe, B., and Ploen, S. R., “Convex Programming Approach to Powered Descent Guidance for Mars Landing,” <i>Journal of Guidance, Control, and Dynamics</i>, Vol. 30, No. 5, 2007, pp. 1353–1366. https://doi.org/10.2514/1.27553</p>
+<p>[3] Kalman, R. E., “A New Approach to Linear Filtering and Prediction Problems,” <i>Journal of Basic Engineering</i>, Vol. 82, No. 1, 1960, pp. 35–45. https://doi.org/10.1115/1.3662552</p>
+<p>[4] Bar-Shalom, Y., Li, X. R., and Kirubarajan, T., <i>Estimation with Applications to Tracking and Navigation</i>, Wiley, New York, 2001.</p>
+<p>[5] Bryson, A. E., and Ho, Y.-C., <i>Applied Optimal Control</i>, Hemisphere, Washington, D.C., 1975.</p>
+<p>[6] Wilson, E. B., “Probable Inference, the Law of Succession, and Statistical Inference,” <i>Journal of the American Statistical Association</i>, Vol. 22, No. 158, 1927, pp. 209–212. https://doi.org/10.1080/01621459.1927.10502953</p>
+</div>
+</body></html>

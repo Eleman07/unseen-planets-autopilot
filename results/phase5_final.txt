@@ -1,0 +1,20 @@
+
+Nominal planets: 1000 planets
+  rigid                    719 landed =  71.9% [69.0, 74.6]  max |vh| = 311.44 m/s  NEES median = 4.06, inside 95% limit = 97.5%
+  adaptive                1000 landed = 100.0% [99.6, 100.0]  max |vh| =   1.07 m/s  NEES median = 4.11, inside 95% limit = 97.5%
+  oracle                  1000 landed = 100.0% [99.6, 100.0]  max |vh| =   1.04 m/s
+  adaptive / oracle successes: 1000 / 1000 = 1.0000
+  oracle lands but adaptive does not: 0, the opposite: 0
+  adaptive lands but rigid does not: 281, the opposite: 0
+  adaptive warnings: 0 of 0 crashes were announced, 0 false alarms
+  cost of not knowing: median 3.0 kg [2.7, 3.2], 5th-95th percentile -1.8 to 8.1 kg
+
+Stress planets, g up to 30 m/s^2: 1000 planets
+  rigid                    409 landed =  40.9% [37.9, 44.0]  max |vh| = 522.91 m/s  NEES median = 4.34, inside 95% limit = 97.6%
+  adaptive                 870 landed =  87.0% [84.8, 88.9]  max |vh| = 179.09 m/s  NEES median = 4.24, inside 95% limit = 97.8%
+  oracle                   870 landed =  87.0% [84.8, 88.9]  max |vh| = 179.10 m/s
+  adaptive / oracle successes: 870 / 870 = 1.0000
+  oracle lands but adaptive does not: 0, the opposite: 0
+  adaptive lands but rigid does not: 461, the opposite: 0
+  adaptive warnings: 77 of 130 crashes were announced, 40 false alarms
+  cost of not knowing: median 2.8 kg [2.6, 3.1], 5th-95th percentile -2.8 to 9.7 kg

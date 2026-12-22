@@ -1,0 +1,15 @@
+
+IMU bias: 1000 planets
+  basic filter            1000 landed = 100.0% [99.6, 100.0]  max |vh| =   1.64 m/s  NEES median = 268.65, inside 95% limit = 10.9%
+  extended filter         1000 landed = 100.0% [99.6, 100.0]  max |vh| =   1.09 m/s  NEES median = 4.53, inside 95% limit = 89.5%
+  oracle                  1000 landed = 100.0% [99.6, 100.0]  max |vh| =   1.04 m/s
+
+Wind: 1000 planets
+  basic filter             385 landed =  38.5% [35.5, 41.6]  max |vh| =  14.33 m/s  NEES median = 252376.00, inside 95% limit = 8.8%
+  extended filter          975 landed =  97.5% [96.3, 98.3]  max |vh| =   1.06 m/s  NEES median = 4.58, inside 95% limit = 96.9%
+  oracle                   975 landed =  97.5% [96.3, 98.3]  max |vh| =   1.04 m/s
+
+Bias and wind: 1000 planets
+  basic filter             392 landed =  39.2% [36.2, 42.3]  max |vh| =  15.32 m/s  NEES median = 169473.46, inside 95% limit = 2.4%
+  extended filter          972 landed =  97.2% [96.0, 98.1]  max |vh| =   1.76 m/s  NEES median = 5.23, inside 95% limit = 86.8%
+  oracle                   972 landed =  97.2% [96.0, 98.1]  max |vh| =   1.04 m/s

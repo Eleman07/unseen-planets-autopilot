@@ -1,0 +1,33 @@
+
+Realistic worlds: 1000 planets
+  rigid                    448 landed =  44.8% [41.7, 47.9]  max |vh| = 351.59 m/s  NEES median = 2.43, inside 95% limit = 96.0%
+  adaptive                 998 landed =  99.8% [99.3, 99.9]  max |vh| =   1.95 m/s  NEES median = 2.62, inside 95% limit = 94.3%
+  oracle                   998 landed =  99.8% [99.3, 99.9]  max |vh| =   2.77 m/s
+
+Realistic worlds, g up to 30: 1000 planets
+  rigid                    271 landed =  27.1% [24.4, 29.9]  max |vh| = 554.77 m/s  NEES median = 2.46, inside 95% limit = 97.4%
+  adaptive                 848 landed =  84.8% [82.4, 86.9]  max |vh| = 283.59 m/s  NEES median = 2.52, inside 95% limit = 96.2%
+  oracle                   848 landed =  84.8% [82.4, 86.9]  max |vh| = 271.73 m/s
+
+3D body only: 500 planets
+  adaptive                 500 landed = 100.0% [99.2, 100.0]  max |vh| =   1.48 m/s  NEES median = 1.76, inside 95% limit = 94.9%
+  oracle                   500 landed = 100.0% [99.2, 100.0]  max |vh| =   1.17 m/s
+
++ terrain: 500 planets
+  adaptive                 500 landed = 100.0% [99.2, 100.0]  max |vh| =   1.82 m/s  NEES median = 1.81, inside 95% limit = 94.8%
+  oracle                   500 landed = 100.0% [99.2, 100.0]  max |vh| =   1.65 m/s
+
++ wind, gusts: 500 planets
+  adaptive                 498 landed =  99.6% [98.6, 99.9]  max |vh| =   3.18 m/s  NEES median = 1.75, inside 95% limit = 97.2%
+  oracle                   500 landed = 100.0% [99.2, 100.0]  max |vh| =   1.54 m/s
+
++ model error: 500 planets
+  adaptive                 499 landed =  99.8% [98.9, 100.0]  max |vh| =   1.39 m/s  NEES median = 1.83, inside 95% limit = 93.6%
+  oracle                   499 landed =  99.8% [98.9, 100.0]  max |vh| =   1.17 m/s
+
++ sensor faults: 500 planets
+  adaptive                 500 landed = 100.0% [99.2, 100.0]  max |vh| =   1.48 m/s  NEES median = 2.72, inside 95% limit = 90.5%
+  oracle                   500 landed = 100.0% [99.2, 100.0]  max |vh| =   1.17 m/s
+  warnings: 148 of 152 crashes announced, median 52 s before contact; 29 false alarms, all with less than 300 kg left
+  warnings: 0 of 2 crashes announced, median 0 s before contact; 0 false alarms, all with less than 0 kg left
+  example flight: landed, g = 2.6
